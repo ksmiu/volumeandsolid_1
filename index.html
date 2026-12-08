@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>容量與體積 3D 互動模擬器：1 升盒與 1 立方米箱 (小六數學)</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts 繁體中文圓體與無襯線字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 載入 Three.js 與 OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- 載入 Tone.js 用於清脆的互動音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #f0f9ff;
+        }
+        /* 自訂滑桿樣式，適合平板觸控與滑鼠拖曳 */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+            cursor: pointer;
+            margin-top: -8px;
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+        /* 按鈕按壓立體感 */
+        .btn-3d {
+            transition: all 0.12s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 0 rgba(0,0,0,0.15);
+        }
+        .btn-3d:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.15);
+        }
+        /* 隱藏捲軸但保留功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes pulse-gentle {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+        }
+        .celebrate-pulse {
+            animation: pulse-gentle 1.5s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col lg:flex-row text-slate-800">
+
+    <!-- 左側 / 上方：3D 互動畫布區域 -->
+    <div id="canvas-wrapper" class="relative w-full h-[52vh] lg:h-full lg:flex-1 bg-gradient-to-b from-sky-50 via-blue-50 to-slate-100 overflow-hidden">
+        <!-- 頂部模式切換列與多角度快捷視角列 -->
+        <div class="absolute top-0 left-0 right-0 z-10 p-2.5 sm:p-4 flex flex-col gap-2 pointer-events-none">
+            <!-- 第一排：突出顯示的模式切換器 -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="bg-white/95 backdrop-blur-md p-1.5 rounded-2xl shadow-md border border-blue-200/80 pointer-events-auto flex items-center gap-1.5 max-w-full overflow-x-auto no-scrollbar">
+                    <button onclick="switchMode('liter')" id="mode-btn-liter" class="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-blue-600 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap">
+                        <span class="bg-white/20 px-1.5 py-0.5 rounded text-[11px]">1L</span>
+                        <span>模式一：1 升盒 (1 L = 1000 cm³)</span>
+                    </button>
+                    <button onclick="switchMode('cubic_meter')" id="mode-btn-cubic_meter" class="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5 whitespace-nowrap">
+                        <span class="bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded text-[11px]">1m³</span>
+                        <span>模式二：1 立方米箱 (1 m³ = 1000 L)</span>
+                    </button>
+                </div>
+
+                <!-- 視角切換按鈕群組 -->
+                <div class="bg-white/90 backdrop-blur-md p-1.5 rounded-2xl shadow-sm border border-sky-100 pointer-events-auto flex items-center gap-1 overflow-x-auto max-w-full no-scrollbar">
+                    <button onclick="setCameraView('iso')" id="view-iso" class="view-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-sm transition whitespace-nowrap">
+                        立體斜視 (3D)
+                    </button>
+                    <button onclick="setCameraView('top')" id="view-top" class="view-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-100 transition whitespace-nowrap">
+                        俯視圖 (上)
+                    </button>
+                    <button onclick="setCameraView('front')" id="view-front" class="view-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-100 transition whitespace-nowrap">
+                        正視圖 (前)
+                    </button>
+                    <button onclick="setCameraView('side')" id="view-side" class="view-btn px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-100 transition whitespace-nowrap">
+                        側視圖 (右)
+                    </button>
+                </div>
+            </div>
+
+            <!-- 第二排：當前容器規格小提示 -->
+            <div class="flex items-center">
+                <div class="bg-white/85 backdrop-blur-sm px-3 py-1 rounded-xl shadow-sm border border-sky-100 pointer-events-auto flex items-center gap-2">
+                    <span id="badge-unit-tag" class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                    <span id="header-subtitle" class="text-[11px] sm:text-xs font-bold text-slate-700">
+                        正方體升盒 (10 cm × 10 cm × 10 cm) • 點擊容器放入 1 cm³ 數粒
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3D 渲染容器 -->
+        <div id="three-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+        <!-- 底部操作提示與音效開關 -->
+        <div class="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between pointer-events-none">
+            <div class="bg-white/80 backdrop-blur-sm px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 shadow-sm border border-white flex items-center gap-2">
+                <span>🖱️ 拖曳旋轉 • 滾輪縮放 • 點擊升盒放粒</span>
+            </div>
+
+            <button id="sound-toggle" onclick="toggleSound()" class="pointer-events-auto bg-white/90 hover:bg-white px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 shadow-sm border border-slate-200 flex items-center gap-1.5 transition">
+                <span id="sound-icon">🔊</span>
+                <span id="sound-text">音效：開</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 右側 / 下方：數學概念儀表板與互動控制區 -->
+    <div class="w-full h-[48vh] lg:h-full lg:w-[430px] xl:w-[460px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col justify-between p-4 sm:p-5 overflow-y-auto no-scrollbar shadow-xl z-20">
+        
+        <div class="space-y-3.5">
+            <!-- 1. 即時數學概念儀表板 -->
+            <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">即時測量數據</span>
+                    <span id="layer-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                        第 0 層 (0 排 0 粒)
+                    </span>
+                </div>
+
+                <!-- 數值換算方格 -->
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <!-- 格 1：數量 / 體積或容量 -->
+                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+                        <div id="card1-label" class="text-[11px] font-bold text-slate-500">數粒 / 體積</div>
+                        <div class="text-xl sm:text-2xl font-black text-blue-600 mt-0.5 leading-none">
+                            <span id="val-card1-main">0</span>
+                        </div>
+                        <div id="val-card1-sub" class="text-xs font-bold text-slate-600 mt-1">粒 = 0 cm³</div>
+                    </div>
+
+                    <!-- 格 2：毫升 mL 或 立方米 m³ -->
+                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+                        <div id="card2-label" class="text-[11px] font-bold text-slate-500">容量 (毫升)</div>
+                        <div class="text-xl sm:text-2xl font-black text-teal-600 mt-0.5 leading-none">
+                            <span id="val-card2-main">0</span>
+                        </div>
+                        <div id="val-card2-sub" class="text-xs font-bold text-slate-600 mt-1">mL</div>
+                    </div>
+
+                    <!-- 格 3：升 L 或 立方厘米 cm³ -->
+                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+                        <div id="card3-label" class="text-[11px] font-bold text-slate-500">容量 (升)</div>
+                        <div class="text-lg sm:text-xl font-black text-indigo-600 mt-0.5 leading-none">
+                            <span id="val-card3-main">0</span>
+                        </div>
+                        <div id="val-card3-sub" class="text-xs font-bold text-slate-600 mt-1">L (升)</div>
+                    </div>
+                </div>
+
+                <!-- 換算公式列 -->
+                <div id="formula-bar" class="mt-2.5 pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-center gap-1.5 text-xs sm:text-sm font-bold text-slate-700">
+                    <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200">1 cm³ = 1 mL</span>
+                    <span>•</span>
+                    <span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md border border-indigo-200">1000 cm³ = 1 L</span>
+                </div>
+            </div>
+
+            <!-- 2. 動態教學提示框 -->
+            <div id="teaching-box" class="bg-amber-50 border-l-4 border-amber-400 rounded-r-2xl p-3 sm:p-3.5 transition-all duration-300">
+                <div class="flex items-start gap-2.5">
+                    <span id="teaching-icon" class="text-xl leading-none mt-0.5">💡</span>
+                    <div>
+                        <h3 id="teaching-title" class="text-xs sm:text-sm font-extrabold text-amber-900">探索任務：認識 1 立方厘米</h3>
+                        <p id="teaching-desc" class="text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed">
+                            這個正方體升盒的內部邊長是 <b>10 cm</b>。試按下方按鈕放入 1 粒數粒（體積 <b>1 cm³</b>），看看需要多少粒才能填滿整個升盒！
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 學生互動操作按鈕區 -->
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span id="action-section-label" class="text-xs font-bold text-slate-500">放入數粒操作</span>
+                    <span class="text-xs font-bold text-blue-600" id="progress-text">進度：0%</span>
+                </div>
+
+                <!-- 主要增量按鈕 -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="addCubes(1)" class="btn-3d bg-emerald-500 hover:bg-emerald-600 text-white py-2.5 px-2 rounded-xl font-bold text-xs sm:text-sm flex flex-col items-center justify-center">
+                        <span id="btn-add1-main">+ 1 粒</span>
+                        <span id="btn-add1-sub" class="text-[10px] opacity-90 font-normal">1 cm³</span>
+                    </button>
+                    <button onclick="addCubes(10)" class="btn-3d bg-sky-500 hover:bg-sky-600 text-white py-2.5 px-2 rounded-xl font-bold text-xs sm:text-sm flex flex-col items-center justify-center">
+                        <span id="btn-add10-main">+ 10 粒 (1 排)</span>
+                        <span id="btn-add10-sub" class="text-[10px] opacity-90 font-normal">10 cm³</span>
+                    </button>
+                    <button onclick="addCubes(100)" class="btn-3d bg-indigo-500 hover:bg-indigo-600 text-white py-2.5 px-2 rounded-xl font-bold text-xs sm:text-sm flex flex-col items-center justify-center">
+                        <span id="btn-add100-main">+ 100 粒 (1 層)</span>
+                        <span id="btn-add100-sub" class="text-[10px] opacity-90 font-normal">100 cm³</span>
+                    </button>
+                </div>
+
+                <!-- 填滿與減少/重置按鈕 -->
+                <div class="grid grid-cols-12 gap-2">
+                    <button onclick="animateFillAll()" class="col-span-6 btn-3d bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white py-2.5 px-3 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+                        <span id="btn-fill-all">✨ 填滿 1000 粒 (1 L)</span>
+                    </button>
+                    <button onclick="addCubes(-1)" id="btn-sub1" class="col-span-3 btn-3d bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 px-2 rounded-xl font-bold text-xs sm:text-sm">
+                        - 1 粒
+                    </button>
+                    <button onclick="resetBox()" class="col-span-3 btn-3d bg-rose-100 hover:bg-rose-200 text-rose-700 py-2.5 px-2 rounded-xl font-bold text-xs sm:text-sm">
+                        重設清空
+                    </button>
+                </div>
+
+                <!-- 數量快速拉桿 -->
+                <div class="bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200/80">
+                    <div id="slider-ticks" class="flex justify-between text-[11px] font-bold text-slate-400 mb-1">
+                        <span>0 粒</span>
+                        <span>250</span>
+                        <span>500 (0.5 L)</span>
+                        <span>750</span>
+                        <span>1000 (1 L)</span>
+                    </div>
+                    <input type="range" id="cube-slider" min="0" max="1000" value="0" class="w-full" oninput="onSliderChange(this.value)">
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. 底部「水容量對照」開關 -->
+        <div class="mt-3 pt-3 border-t border-slate-100">
+            <label class="flex items-center justify-between p-3 rounded-2xl bg-cyan-50/80 hover:bg-cyan-100/80 border border-cyan-200 cursor-pointer transition">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl">💧</span>
+                    <div>
+                        <div id="water-toggle-title" class="text-xs sm:text-sm font-extrabold text-cyan-950">顯示 1 升水容量對照</div>
+                        <div id="water-toggle-desc" class="text-[11px] text-cyan-700 font-medium">切換半透明水體，觀察 1000 cm³ = 1000 mL = 1 L</div>
+                    </div>
+                </div>
+                <div class="relative inline-flex items-center">
+                    <input type="checkbox" id="water-toggle" class="sr-only peer" onchange="toggleWater(this.checked)">
+                    <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-600"></div>
+                </div>
+            </label>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * 小學六年級數學：正方體升盒 3D 容量與體積模擬器
+         * 核心技術：Three.js InstancedMesh 高效能渲染 1000 粒 1cm³ 方塊 + 獨立掉落動畫池
+         */
+
+        // --- 全局變數與狀態 ---
+        let scene, camera, renderer, controls;
+        let boxGroup, waterMesh;
+        let instancedCubes, instancedEdges;
+        let cubeTexLiter, cubeTexCubicMeter;
+        const MAX_CUBES = 1000;
+        let currentMode = 'liter'; // 'liter' (模式一：1升盒) | 'cubic_meter' (模式二：1立方米箱)
+        let currentCount = 0; // 目前邏輯上的單元數量 (0 - 1000)
+        
+        // 掉落動畫陣列：{ index, startY, targetY, progress, speed }
+        let fallingAnimations = [];
+        let autoFillTimer = null;
+        let useCanvasFallback = false;
+        let fallbackCanvas = null;
+        let fallbackCtx = null;
+        let fallbackView = 'iso';
+        let fallbackYaw = Math.PI / 4; // 支援 2D 備援模式下拖曳旋轉角度
+
+        // 相機平滑過渡目標
+        let cameraTargetPos = null;
+        let controlsTargetPos = new THREE.Vector3(0, 5, 0);
+
+        // 點擊偵測 (區分拖曳旋轉與點擊放粒)
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        // 10 層柔和色彩配置 (由底層到頂層，方便學生區分層數)
+        const LAYER_COLORS = [
+            0x3b82f6, // 第1層：亮藍
+            0x06b6d4, // 第2層：青藍
+            0x10b981, // 第3層：翠綠
+            0x84cc16, // 第4層：萊姆綠
+            0xeab308, // 第5層：暖黃
+            0xf97316, // 第6層：活力橙
+            0xf43f5e, // 第7層：珊瑚紅
+            0xec4899, // 第8層：粉紅
+            0xa855f7, // 第9層：紫羅蘭
+            0x6366f1  // 第10層：靛藍
+        ];
+
+        // --- Tone.js 互動音效設定 ---
+        let soundEnabled = true;
+        let synth = null;
+
+        function initSound() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.005, decay: 0.08, sustain: 0.02, release: 0.1 }
+                }).toDestination();
+                synth.volume.value = -10;
+            }
+        }
+
+        function playPopSound(amount = 1) {
+            if (!soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initSound();
+                const now = Tone.now();
+                if (amount === 1) {
+                    const noteIndex = currentCount % 12;
+                    const notes = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6', 'C6', 'G5'];
+                    synth.triggerAttackRelease(notes[noteIndex], '32n', now);
+                } else if (amount <= 10) {
+                    synth.triggerAttackRelease(['C5', 'E5', 'G5'], '16n', now);
+                } else {
+                    synth.triggerAttackRelease(['C5', 'E5', 'G5', 'C6'], '8n', now);
+                }
+            } catch (e) {
+                // 忽略瀏覽器自動播放限制錯誤
+            }
+        }
+
+        function playCelebrationSound() {
+            if (!soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initSound();
+                const now = Tone.now();
+                synth.triggerAttackRelease('C5', '16n', now);
+                synth.triggerAttackRelease('E5', '16n', now + 0.08);
+                synth.triggerAttackRelease('G5', '16n', now + 0.16);
+                synth.triggerAttackRelease('C6', '4n', now + 0.24);
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('sound-text').textContent = soundEnabled ? '音效：開' : '音效：關';
+        }
+
+        // --- 初始化 Three.js 3D 場景 ---
+        function initThree() {
+            const container = document.getElementById('three-container');
+            const width = container.clientWidth || 600;
+            const height = container.clientHeight || 400;
+
+            // 先主動檢測 WebGL 上下文，避免 THREE.WebGLRenderer 內部印出 CONSOLE_ERROR
+            const testCanvas = document.createElement('canvas');
+            const glContext =
+                testCanvas.getContext('webgl2', { antialias: true, alpha: true }) ||
+                testCanvas.getContext('webgl', { antialias: true, alpha: true }) ||
+                testCanvas.getContext('experimental-webgl', { alpha: true }) ||
+                testCanvas.getContext('webgl');
+
+            if (!glContext) {
+                initCanvasFallback(container);
+                return;
+            }
+
+            // 1. 場景
+            scene = new THREE.Scene();
+
+            // 2. 相機
+            camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 1000);
+            camera.position.set(18, 16, 20);
+
+            // 3. 渲染器（傳入已成功建立的 canvas 與 context，確保零錯誤）
+            try {
+                renderer = new THREE.WebGLRenderer({
+                    canvas: testCanvas,
+                    context: glContext,
+                    antialias: true,
+                    alpha: true
+                });
+            } catch (e) {
+                initCanvasFallback(container);
+                return;
+            }
+
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            try {
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            } catch (e) {}
+            container.appendChild(renderer.domElement);
+
+            // 處理 WebGL Context Lost 並於卸載時主動釋放資源
+            renderer.domElement.addEventListener('webglcontextlost', (e) => {
+                e.preventDefault();
+                if (!useCanvasFallback) {
+                    container.innerHTML = '';
+                    initCanvasFallback(container);
+                }
+            });
+            window.addEventListener('beforeunload', () => {
+                try {
+                    if (renderer) {
+                        renderer.dispose();
+                        renderer.forceContextLoss();
+                    }
+                } catch (e) {}
+            });
+
+            // 4. 軌道控制器 (支援滑鼠拖曳、滾輪縮放、單指旋轉、雙指縮放)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.target.copy(controlsTargetPos);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.minDistance = 10;
+            controls.maxDistance = 45;
+            controls.maxPolarAngle = Math.PI / 2 + 0.15; // 允許稍微從底部仰視
+
+            // 5. 燈光配置 (柔和明亮的教室光線)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.65);
+            dirLight.position.set(15, 28, 18);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            scene.add(dirLight);
+
+            const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.35);
+            fillLight.position.set(-15, 10, -15);
+            scene.add(fillLight);
+
+            // 6. 建立桌面底座陰影與網格參考
+            createBaseStage();
+
+            // 7. 建立單元方塊貼圖（模式一純色微邊框 vs 模式二「1 L 升盒」紋理）
+            createUnitTextures();
+
+            // 8. 建立透明正方體容器 (預設為模式一：10×10×10 cm 升盒)
+            createContainerBox();
+
+            // 9. 建立 1000 粒/個 單元系統 (InstancedMesh)
+            createCubeSystem();
+
+            // 10. 建立水體對照模型
+            createWaterVolume();
+
+            // 11. 監聽視窗調整與點擊事件
+            window.addEventListener('resize', onWindowResize);
+            setupPointerInteraction(renderer.domElement);
+
+            // 啟動動畫迴圈
+            animate();
+        }
+
+        // --- 2D 等角立體 Canvas 備援引擎（當瀏覽器停用 WebGL 時自動啟用） ---
+        function initCanvasFallback(container) {
+            useCanvasFallback = true;
+            container.innerHTML = '';
+            fallbackCanvas = document.createElement('canvas');
+            fallbackCanvas.className = 'w-full h-full block cursor-grab active:cursor-grabbing';
+            container.appendChild(fallbackCanvas);
+            fallbackCtx = fallbackCanvas.getContext('2d');
+
+            let isDragging = false;
+            let dragMoved = false;
+            let lastX = 0;
+
+            fallbackCanvas.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                dragMoved = false;
+                lastX = e.clientX;
+            });
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                const dx = e.clientX - lastX;
+                if (Math.abs(dx) > 3) dragMoved = true;
+                lastX = e.clientX;
+                fallbackView = 'iso';
+                fallbackYaw += dx * 0.01;
+                renderFallbackCanvas();
+            });
+            window.addEventListener('pointerup', () => {
+                if (isDragging && !dragMoved) {
+                    addCubes(1);
+                }
+                isDragging = false;
+            });
+
+            window.addEventListener('resize', renderFallbackCanvas);
+            renderFallbackCanvas();
+        }
+
+        function renderFallbackCanvas() {
+            if (!useCanvasFallback || !fallbackCanvas || !fallbackCtx) return;
+            const container = document.getElementById('three-container');
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = container.clientWidth || 600;
+            const h = container.clientHeight || 400;
+            fallbackCanvas.width = w * dpr;
+            fallbackCanvas.height = h * dpr;
+
+            const ctx = fallbackCtx;
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, w, h);
+
+            const isLiter = currentMode === 'liter';
+            const size = Math.min(w, h) * 0.44;
+            const cx = w / 2;
+            const cy = h * 0.56;
+
+            // 等角投影函式 (x, y, z in [0..10])，支援水平旋轉與四種標準視角
+            const iso = (x, y, z) => {
+                if (fallbackView === 'top') {
+                    return {
+                        px: cx + (x - 5) * (size / 5.5),
+                        py: cy - 15 + (z - 5) * (size / 5.5)
+                    };
+                } else if (fallbackView === 'front') {
+                    return {
+                        px: cx + (x - 5) * (size / 5.5),
+                        py: cy + (5 - y) * (size / 5.5)
+                    };
+                } else if (fallbackView === 'side') {
+                    return {
+                        px: cx + (z - 5) * (size / 5.5),
+                        py: cy + (5 - y) * (size / 5.5)
+                    };
+                }
+                const scale = size / 11;
+                const rx = (x - 5) * Math.cos(fallbackYaw) - (z - 5) * Math.sin(fallbackYaw);
+                const rz = (x - 5) * Math.sin(fallbackYaw) + (z - 5) * Math.cos(fallbackYaw);
+                return {
+                    px: cx + rx * scale * 1.15,
+                    py: cy + rz * 0.55 * scale - (y - 4.5) * scale
+                };
+            };
+
+            // 繪製容器底面與背框
+            const strokeColor = isLiter ? '#0284c7' : '#4f46e5';
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 10; i++) {
+                const a1 = iso(0, 0, i), a2 = iso(10, 0, i);
+                ctx.beginPath(); ctx.moveTo(a1.px, a1.py); ctx.lineTo(a2.px, a2.py); ctx.stroke();
+                const b1 = iso(i, 0, 0), b2 = iso(i, 0, 10);
+                ctx.beginPath(); ctx.moveTo(b1.px, b1.py); ctx.lineTo(b2.px, b2.py); ctx.stroke();
+            }
+
+            // 依序繪製已放入的數粒/升盒
+            for (let i = 0; i < currentCount; i++) {
+                const layer = Math.floor(i / 100);
+                const rem = i % 100;
+                const row = Math.floor(rem / 10);
+                const col = rem % 10;
+                const hex = '#' + LAYER_COLORS[layer].toString(16).padStart(6, '0');
+
+                const p000 = iso(col, layer, row);
+                const p100 = iso(col + 1, layer, row);
+                const p010 = iso(col, layer + 1, row);
+                const p110 = iso(col + 1, layer + 1, row);
+                const p001 = iso(col, layer, row + 1);
+                const p101 = iso(col + 1, layer, row + 1);
+                const p011 = iso(col, layer + 1, row + 1);
+                const p111 = iso(col + 1, layer + 1, row + 1);
+
+                // 頂面
+                ctx.fillStyle = hex;
+                ctx.beginPath();
+                ctx.moveTo(p010.px, p010.py);
+                ctx.lineTo(p110.px, p110.py);
+                ctx.lineTo(p111.px, p111.py);
+                ctx.lineTo(p011.px, p011.py);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(15,23,42,0.22)';
+                ctx.stroke();
+
+                // 右側面
+                ctx.fillStyle = hex;
+                ctx.globalAlpha = 0.85;
+                ctx.beginPath();
+                ctx.moveTo(p110.px, p110.py);
+                ctx.lineTo(p100.px, p100.py);
+                ctx.lineTo(p101.px, p101.py);
+                ctx.lineTo(p111.px, p111.py);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // 前側面
+                ctx.globalAlpha = 0.72;
+                ctx.beginPath();
+                ctx.moveTo(p011.px, p011.py);
+                ctx.lineTo(p111.px, p111.py);
+                ctx.lineTo(p101.px, p101.py);
+                ctx.lineTo(p001.px, p001.py);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+
+            // 水容量對照半透明遮罩
+            const waterToggle = document.getElementById('water-toggle');
+            if (waterToggle && waterToggle.checked) {
+                const wTop0 = iso(0, 10, 0), wTop1 = iso(10, 10, 0), wTop2 = iso(10, 10, 10), wTop3 = iso(0, 10, 10);
+                const wBot1 = iso(10, 0, 0), wBot2 = iso(10, 0, 10), wBot3 = iso(0, 0, 10);
+                ctx.fillStyle = 'rgba(14, 165, 233, 0.32)';
+                ctx.beginPath();
+                ctx.moveTo(wTop0.px, wTop0.py);
+                ctx.lineTo(wTop1.px, wTop1.py);
+                ctx.lineTo(wBot1.px, wBot1.py);
+                ctx.lineTo(wBot2.px, wBot2.py);
+                ctx.lineTo(wBot3.px, wBot3.py);
+                ctx.lineTo(wTop3.px, wTop3.py);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // 容器外框線
+            const boxEdges = [
+                [[0,0,0],[10,0,0]], [[10,0,0],[10,0,10]], [[10,0,10],[0,0,10]], [[0,0,10],[0,0,0]],
+                [[0,10,0],[10,10,0]], [[10,10,0],[10,10,10]], [[10,10,10],[0,10,10]], [[0,10,10],[0,10,0]],
+                [[0,0,0],[0,10,0]], [[10,0,0],[10,10,0]], [[10,0,10],[10,10,10]], [[0,0,10],[0,10,10]]
+            ];
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 2;
+            boxEdges.forEach(([s, e]) => {
+                const p1 = iso(s[0], s[1], s[2]);
+                const p2 = iso(e[0], e[1], e[2]);
+                ctx.beginPath();
+                ctx.moveTo(p1.px, p1.py);
+                ctx.lineTo(p2.px, p2.py);
+                ctx.stroke();
+            });
+
+            ctx.restore();
+        }
+
+        // 建立兩種模式的單元方塊表面紋理，讓模式二的每個方塊清晰呈現「1 L 升盒」的網格與標記
+        function createUnitTextures() {
+            // 模式一：1 cm³ 數粒（平滑高光立方體邊緣）
+            const c1 = document.createElement('canvas');
+            c1.width = 128;
+            c1.height = 128;
+            const ctx1 = c1.getContext('2d');
+            ctx1.fillStyle = '#ffffff';
+            ctx1.fillRect(0, 0, 128, 128);
+            ctx1.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+            ctx1.lineWidth = 6;
+            ctx1.strokeRect(3, 3, 122, 122);
+            cubeTexLiter = new THREE.CanvasTexture(c1);
+
+            // 模式二：1 L 升盒單元（10cm × 10cm × 10cm 升盒外框 + 10×10 細網格 + "1L" 徽章）
+            const c2 = document.createElement('canvas');
+            c2.width = 256;
+            c2.height = 256;
+            const ctx2 = c2.getContext('2d');
+            ctx2.fillStyle = '#ffffff';
+            ctx2.fillRect(0, 0, 256, 256);
+
+            // 繪製 10×10 升盒內部網格線，呼應模式一的 1000 粒結構
+            ctx2.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+            ctx2.lineWidth = 2;
+            const step = 256 / 10;
+            for (let i = 1; i < 10; i++) {
+                ctx2.beginPath();
+                ctx2.moveTo(i * step, 0);
+                ctx2.lineTo(i * step, 256);
+                ctx2.stroke();
+
+                ctx2.beginPath();
+                ctx2.moveTo(0, i * step);
+                ctx2.lineTo(256, i * step);
+                ctx2.stroke();
+            }
+
+            // 升盒加粗外框
+            ctx2.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+            ctx2.lineWidth = 12;
+            ctx2.strokeRect(6, 6, 244, 244);
+
+            // 中央「1L」標記徽章
+            ctx2.fillStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx2.beginPath();
+            ctx2.roundRect(68, 86, 120, 84, 18);
+            ctx2.fill();
+
+            ctx2.font = '900 54px "Noto Sans TC", sans-serif';
+            ctx2.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx2.textAlign = 'center';
+            ctx2.textBaseline = 'middle';
+            ctx2.fillText('1L', 128, 130);
+
+            cubeTexCubicMeter = new THREE.CanvasTexture(c2);
+        }
+
+        // 建立桌面托盤底座
+        function createBaseStage() {
+            const baseGeo = new THREE.CylinderGeometry(11.5, 12, 0.5, 48);
+            const baseMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.4,
+                metalness: 0.05
+            });
+            const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+            baseMesh.position.y = -0.3;
+            baseMesh.receiveShadow = true;
+            scene.add(baseMesh);
+
+            // 外圍裝飾細環
+            const ringGeo = new THREE.RingGeometry(11.5, 11.7, 48);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, side: THREE.DoubleSide });
+            const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+            ringMesh.rotation.x = -Math.PI / 2;
+            ringMesh.position.y = -0.04;
+            scene.add(ringMesh);
+        }
+
+        // 建立透明正方體容器 + 刻度網格 + 長闊高標註（依模式動態切換標籤與色調）
+        function createContainerBox() {
+            if (boxGroup) {
+                scene.remove(boxGroup);
+            }
+            boxGroup = new THREE.Group();
+            scene.add(boxGroup);
+
+            const isLiterMode = currentMode === 'liter';
+            const size = 10;
+            const half = size / 2;
+
+            // 1. 透明壓克力盒壁 (無頂蓋，方便放入單元)
+            const wallThickness = 0.08;
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: isLiterMode ? 0xe0f2fe : 0xe0e7ff,
+                transparent: true,
+                opacity: 0.16,
+                roughness: 0.1,
+                metalness: 0.05,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+
+            // 底板
+            const bottomGeo = new THREE.BoxGeometry(size + wallThickness * 2, wallThickness, size + wallThickness * 2);
+            const bottomMesh = new THREE.Mesh(bottomGeo, glassMat);
+            bottomMesh.position.y = -wallThickness / 2;
+            boxGroup.add(bottomMesh);
+
+            // 四面側壁 (前、後、左、右)
+            const fbGeo = new THREE.PlaneGeometry(size, size);
+            const frontWall = new THREE.Mesh(fbGeo, glassMat);
+            frontWall.position.set(0, half, half);
+            boxGroup.add(frontWall);
+
+            const backWall = new THREE.Mesh(fbGeo, glassMat);
+            backWall.position.set(0, half, -half);
+            boxGroup.add(backWall);
+
+            const leftWall = new THREE.Mesh(fbGeo, glassMat);
+            leftWall.rotation.y = Math.PI / 2;
+            leftWall.position.set(-half, half, 0);
+            boxGroup.add(leftWall);
+
+            const rightWall = new THREE.Mesh(fbGeo, glassMat);
+            rightWall.rotation.y = Math.PI / 2;
+            rightWall.position.set(half, half, 0);
+            boxGroup.add(rightWall);
+
+            // 2. 盒身加粗外框稜線
+            const boxGeo = new THREE.BoxGeometry(size, size, size);
+            const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+            const edgesMat = new THREE.LineBasicMaterial({
+                color: isLiterMode ? 0x0284c7 : 0x4f46e5,
+                linewidth: 2
+            });
+            const boxWireframe = new THREE.LineSegments(edgesGeo, edgesMat);
+            boxWireframe.position.y = half;
+            boxGroup.add(boxWireframe);
+
+            // 3. 10等分刻度網格線 (模式一每格 1 cm；模式二每格 10 cm = 0.1 m)
+            const gridColorMinor = isLiterMode ? 0x93c5fd : 0xa5b4fc;
+            const gridVertices = [];
+
+            for (let i = 1; i < size; i++) {
+                const offset = -half + i;
+                // 底面網格 (y = 0.005)
+                gridVertices.push(-half, 0.005, offset, half, 0.005, offset);
+                gridVertices.push(offset, 0.005, -half, offset, 0.005, half);
+
+                // 背面網格 (z = -half)
+                gridVertices.push(-half, i, -half, half, i, -half);
+                gridVertices.push(offset, 0, -half, offset, size, -half);
+
+                // 左側面網格 (x = -half)
+                gridVertices.push(-half, i, -half, -half, i, half);
+                gridVertices.push(-half, 0, offset, -half, size, offset);
+
+                // 前面與右側面僅畫高度水平刻度線 (方便數算 1~10 層)
+                gridVertices.push(-half, i, half, half, i, half);
+                gridVertices.push(half, i, -half, half, i, half);
+            }
+
+            const gridGeo = new THREE.BufferGeometry();
+            gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridVertices, 3));
+            const gridMat = new THREE.LineBasicMaterial({
+                color: gridColorMinor,
+                transparent: true,
+                opacity: 0.45
+            });
+            const gridLines = new THREE.LineSegments(gridGeo, gridMat);
+            boxGroup.add(gridLines);
+
+            // 4. 添加長、闊、高立體標註標籤
+            if (isLiterMode) {
+                addDimensionLabel("長 10 cm", new THREE.Vector3(0, -0.65, half + 0.9), '#0284c7', '#0369a1');
+                addDimensionLabel("闊 10 cm", new THREE.Vector3(half + 1.1, -0.65, 0), '#0284c7', '#0369a1');
+                addDimensionLabel("高 10 cm", new THREE.Vector3(-half - 1.15, half, half), '#0284c7', '#0369a1');
+            } else {
+                addDimensionLabel("長 1 m (100 cm)", new THREE.Vector3(0, -0.65, half + 1.15), '#4f46e5', '#3730a3', true);
+                addDimensionLabel("闊 1 m (100 cm)", new THREE.Vector3(half + 1.4, -0.65, 0), '#4f46e5', '#3730a3', true);
+                addDimensionLabel("高 1 m (100 cm)", new THREE.Vector3(-half - 1.45, half, half), '#4f46e5', '#3730a3', true);
+            }
+        }
+
+        // 使用 Canvas 貼圖建立清晰的 3D 文字精靈標籤
+        function addDimensionLabel(text, position, borderColor = '#0284c7', textColor = '#0369a1', isWide = false) {
+            const canvas = document.createElement('canvas');
+            canvas.width = isWide ? 360 : 256;
+            canvas.height = 80;
+            const ctx = canvas.getContext('2d');
+
+            // 圓角膠囊背景
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+            ctx.beginPath();
+            ctx.roundRect(10, 12, canvas.width - 20, 56, 28);
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = borderColor;
+            ctx.stroke();
+
+            // 文字
+            ctx.font = 'bold 28px "Noto Sans TC", sans-serif';
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvas.width / 2, 41);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.position.copy(position);
+            sprite.scale.set(isWide ? 4.3 : 3.2, 1.0, 1);
+            boxGroup.add(sprite);
+        }
+
+        // 建立 1000 粒/個 單元系統
+        function createCubeSystem() {
+            // 略微縮小至 0.96 並搭配邊框線，確保 1000 個疊滿時每個單元依然分明
+            const cubeSize = 0.96;
+            const geometry = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+            const material = new THREE.MeshLambertMaterial({
+                color: 0xffffff,
+                map: cubeTexLiter
+            });
+
+            instancedCubes = new THREE.InstancedMesh(geometry, material, MAX_CUBES);
+            instancedCubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            instancedCubes.castShadow = true;
+            instancedCubes.receiveShadow = true;
+            scene.add(instancedCubes);
+
+            // 為每一粒數粒建立微細深色邊框 (使用 LineSegments 合併所有可視數粒邊框)
+            const edgeGeo = new THREE.EdgesGeometry(geometry);
+            const edgeMat = new THREE.LineBasicMaterial({
+                color: 0x1e293b,
+                transparent: true,
+                opacity: 0.28
+            });
+            instancedEdges = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({
+                color: 0x0f172a,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.14
+            }), MAX_CUBES);
+            instancedEdges.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(instancedEdges);
+
+            // 初始化所有 1000 粒的顏色與隱藏位置
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+
+            for (let i = 0; i < MAX_CUBES; i++) {
+                const layer = Math.floor(i / 100);
+                color.setHex(LAYER_COLORS[layer]);
+                // 同層內微調明暗，增強立體格線感
+                const col = i % 10;
+                const row = Math.floor((i % 100) / 10);
+                if ((row + col) % 2 === 0) {
+                    color.offsetHSL(0, 0, 0.03);
+                }
+                instancedCubes.setColorAt(i, color);
+
+                dummy.position.set(0, -100, 0);
+                dummy.scale.set(0, 0, 0);
+                dummy.updateMatrix();
+                instancedCubes.setMatrixAt(i, dummy.matrix);
+                instancedEdges.setMatrixAt(i, dummy.matrix);
+            }
+            instancedCubes.instanceColor.needsUpdate = true;
+        }
+
+        // --- 無縫切換「模式一：1 升盒」與「模式二：1 立方米箱」 ---
+        function switchMode(mode) {
+            if (currentMode === mode) return;
+            currentMode = mode;
+            stopAutoFill();
+            fallingAnimations = [];
+
+            const isLiter = mode === 'liter';
+
+            // 1. 更新頂部模式按鈕樣式
+            const btnLiter = document.getElementById('mode-btn-liter');
+            const btnCubic = document.getElementById('mode-btn-cubic_meter');
+
+            if (isLiter) {
+                btnLiter.className = 'px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-blue-600 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap';
+                btnLiter.querySelector('span').className = 'bg-white/20 px-1.5 py-0.5 rounded text-[11px]';
+
+                btnCubic.className = 'px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5 whitespace-nowrap';
+                btnCubic.querySelector('span').className = 'bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded text-[11px]';
+            } else {
+                btnCubic.className = 'px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black bg-indigo-600 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap';
+                btnCubic.querySelector('span').className = 'bg-white/20 px-1.5 py-0.5 rounded text-[11px]';
+
+                btnLiter.className = 'px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5 whitespace-nowrap';
+                btnLiter.querySelector('span').className = 'bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded text-[11px]';
+            }
+
+            // 2. 更新單元方塊表面紋理（模式一：1 cm³ 數粒；模式二：帶「1L」標記與 10×10 格線的升盒）
+            if (instancedCubes) {
+                instancedCubes.material.map = isLiter ? cubeTexLiter : cubeTexCubicMeter;
+                instancedCubes.material.needsUpdate = true;
+            }
+
+            // 3. 重建對應尺寸標註的正方體容器
+            if (!useCanvasFallback) {
+                createContainerBox();
+            }
+
+            // 4. 更新靜態介面標籤與按鈕文字
+            document.getElementById('badge-unit-tag').className = `w-2.5 h-2.5 rounded-full ${isLiter ? 'bg-blue-500' : 'bg-indigo-600'}`;
+            document.getElementById('header-subtitle').textContent = isLiter
+                ? '正方體升盒 (10 cm × 10 cm × 10 cm) • 點擊容器放入 1 cm³ 數粒'
+                : '正方體立方米箱 (1 m × 1 m × 1 m) • 點擊容器放入 1 L 升盒';
+
+            document.getElementById('action-section-label').textContent = isLiter ? '放入數粒操作' : '放入 1 L 升盒操作';
+            document.getElementById('btn-add1-main').textContent = isLiter ? '+ 1 粒' : '+ 1 個 (1 L)';
+            document.getElementById('btn-add1-sub').textContent = isLiter ? '1 cm³' : '1000 cm³';
+
+            document.getElementById('btn-add10-main').textContent = isLiter ? '+ 10 粒 (1 排)' : '+ 10 個 (1 排 = 10 L)';
+            document.getElementById('btn-add10-sub').textContent = isLiter ? '10 cm³' : '0.01 m³';
+
+            document.getElementById('btn-add100-main').textContent = isLiter ? '+ 100 粒 (1 層)' : '+ 100 個 (1 層 = 100 L)';
+            document.getElementById('btn-add100-sub').textContent = isLiter ? '100 cm³' : '0.1 m³';
+
+            document.getElementById('btn-fill-all').textContent = isLiter ? '✨ 填滿 1000 粒 (1 L)' : '✨ 填滿 1000 個 (1 m³)';
+            document.getElementById('btn-sub1').textContent = isLiter ? '- 1 粒' : '- 1 個';
+
+            // 拉桿刻度文字
+            const sliderTicks = document.getElementById('slider-ticks');
+            sliderTicks.innerHTML = isLiter
+                ? '<span>0 粒</span><span>250</span><span>500 (0.5 L)</span><span>750</span><span>1000 (1 L)</span>'
+                : '<span>0 個</span><span>250 L</span><span>500 (0.5 m³)</span><span>750 L</span><span>1000 (1 m³)</span>';
+
+            // 水容量對照開關文字
+            document.getElementById('water-toggle-title').textContent = isLiter
+                ? '顯示 1 升水容量對照'
+                : '顯示 1 立方米 (1000 L) 水容量對照';
+            document.getElementById('water-toggle-desc').textContent = isLiter
+                ? '切換半透明水體，觀察 1000 cm³ = 1000 mL = 1 L'
+                : '切換半透明水體，觀察 1000 L = 1 m³ = 1,000,000 cm³';
+
+            // 重設數量為 0 並更新儀表板
+            setCubeCount(0, false);
+            playPopSound(10);
+        }
+
+        // 建立「水容量對照」半透明水體
+        function createWaterVolume() {
+            const waterGeo = new THREE.BoxGeometry(9.92, 9.92, 9.92);
+            const waterMat = new THREE.MeshPhysicalMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.36,
+                roughness: 0.15,
+                metalness: 0.05,
+                depthWrite: false
+            });
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.position.set(0, 4.98, 0);
+            waterMesh.visible = false;
+
+            // 水面頂部波紋高光框
+            const topSurfaceGeo = new THREE.PlaneGeometry(9.9, 9.9);
+            const topSurfaceMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                transparent: true,
+                opacity: 0.45,
+                side: THREE.DoubleSide
+            });
+            const topSurface = new THREE.Mesh(topSurfaceGeo, topSurfaceMat);
+            topSurface.rotation.x = -Math.PI / 2;
+            topSurface.position.y = 4.96;
+            waterMesh.add(topSurface);
+
+            scene.add(waterMesh);
+        }
+
+        // 計算第 index 粒 (0 ~ 999) 的目標 3D 座標
+        // 排列順序：從底層 (y=0) 開始，由後往前 (z: -4.5 -> +4.5)，由左往右 (x: -4.5 -> +4.5)
+        function getCubeTargetPosition(index) {
+            const layer = Math.floor(index / 100);       // 0 ~ 9 (高度 Y)
+            const rem = index % 100;
+            const row = Math.floor(rem / 10);            // 0 ~ 9 (深度 Z，1排10粒)
+            const col = rem % 10;                        // 0 ~ 9 (寬度 X)
+
+            return {
+                x: -4.5 + col,
+                y: 0.5 + layer,
+                z: -4.5 + row
+            };
+        }
+
+        // --- 核心互動邏輯：設定數粒總數並觸發掉落動畫 ---
+        function setCubeCount(newCount, animateDrop = true) {
+            newCount = Math.max(0, Math.min(MAX_CUBES, Math.round(newCount)));
+            const oldCount = currentCount;
+            if (newCount === oldCount) return;
+
+            if (useCanvasFallback) {
+                currentCount = newCount;
+                updateUI();
+                renderFallbackCanvas();
+                return;
+            }
+
+            const dummy = new THREE.Object3D();
+
+            if (newCount > oldCount) {
+                // 增加數粒
+                const addedAmount = newCount - oldCount;
+                for (let i = oldCount; i < newCount; i++) {
+                    const target = getCubeTargetPosition(i);
+                    if (animateDrop) {
+                        // 計算錯落有致的起始高度，讓整排/整層掉落時像波浪一樣自然
+                        const offsetInBatch = (i - oldCount) % 100;
+                        const dropHeight = target.y + 4.5 + (offsetInBatch * 0.04);
+                        fallingAnimations.push({
+                            index: i,
+                            x: target.x,
+                            z: target.z,
+                            startY: dropHeight,
+                            targetY: target.y,
+                            progress: 0,
+                            speed: addedAmount > 50 ? 0.09 : 0.11
+                        });
+                    } else {
+                        // 立即定位（拖動拉桿時使用）
+                        dummy.position.set(target.x, target.y, target.z);
+                        dummy.scale.set(1, 1, 1);
+                        dummy.updateMatrix();
+                        instancedCubes.setMatrixAt(i, dummy.matrix);
+                        instancedEdges.setMatrixAt(i, dummy.matrix);
+                    }
+                }
+                if (!animateDrop) {
+                    instancedCubes.instanceMatrix.needsUpdate = true;
+                    instancedEdges.instanceMatrix.needsUpdate = true;
+                }
+            } else {
+                // 減少數粒：移除多餘的動畫並隱藏超出 newCount 的方塊
+                fallingAnimations = fallingAnimations.filter(anim => anim.index < newCount);
+                dummy.position.set(0, -100, 0);
+                dummy.scale.set(0, 0, 0);
+                dummy.updateMatrix();
+
+                for (let i = newCount; i < oldCount; i++) {
+                    instancedCubes.setMatrixAt(i, dummy.matrix);
+                    instancedEdges.setMatrixAt(i, dummy.matrix);
+                }
+                instancedCubes.instanceMatrix.needsUpdate = true;
+                instancedEdges.instanceMatrix.needsUpdate = true;
+            }
+
+            currentCount = newCount;
+            updateUI();
+        }
+
+        // 按鈕增量操作
+        function addCubes(delta) {
+            stopAutoFill();
+            if (delta > 0 && currentCount >= MAX_CUBES) {
+                // 已經滿了，播放提示音效並閃爍提示框
+                const box = document.getElementById('teaching-box');
+                box.classList.add('scale-105');
+                setTimeout(() => box.classList.remove('scale-105'), 200);
+                return;
+            }
+            const prevCount = currentCount;
+            setCubeCount(currentCount + delta, true);
+            if (currentCount > prevCount) {
+                if (currentCount === MAX_CUBES) {
+                    playCelebrationSound();
+                } else {
+                    playPopSound(delta);
+                }
+            }
+        }
+
+        // 拖曳拉桿操作
+        function onSliderChange(val) {
+            stopAutoFill();
+            setCubeCount(parseInt(val, 10), false);
+        }
+
+        // 動畫演示逐層填滿至 1000 粒 (1 L)
+        function animateFillAll() {
+            stopAutoFill();
+            if (currentCount >= MAX_CUBES) {
+                // 若已滿則先清空再演示
+                setCubeCount(0, false);
+            }
+
+            autoFillTimer = setInterval(() => {
+                if (currentCount >= MAX_CUBES) {
+                    stopAutoFill();
+                    playCelebrationSound();
+                    return;
+                }
+                // 每次補齊到下一個整百層（100 粒），視覺效果最清晰
+                const nextTarget = Math.min(MAX_CUBES, (Math.floor(currentCount / 100) + 1) * 100);
+                const step = nextTarget - currentCount;
+                setCubeCount(nextTarget, true);
+                playPopSound(step);
+
+                if (nextTarget >= MAX_CUBES) {
+                    stopAutoFill();
+                    setTimeout(playCelebrationSound, 250);
+                }
+            }, 220);
+        }
+
+        function stopAutoFill() {
+            if (autoFillTimer) {
+                clearInterval(autoFillTimer);
+                autoFillTimer = null;
+            }
+        }
+
+        // 清空重置
+        function resetBox() {
+            stopAutoFill();
+            fallingAnimations = [];
+            setCubeCount(0, false);
+            playPopSound(1);
+        }
+
+        // 切換 1 升水容量對照
+        function toggleWater(show) {
+            if (useCanvasFallback) {
+                renderFallbackCanvas();
+                playPopSound(10);
+                return;
+            }
+            if (waterMesh) {
+                waterMesh.visible = show;
+                playPopSound(10);
+            }
+        }
+
+        // --- 多角度快捷視角切換 ---
+        function setCameraView(viewType) {
+            // 更新按鈕高亮狀態
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white', 'shadow-sm');
+                btn.classList.add('text-slate-600', 'hover:bg-slate-100');
+            });
+            const activeBtn = document.getElementById(`view-${viewType}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('text-slate-600', 'hover:bg-slate-100');
+                activeBtn.classList.add('bg-blue-600', 'text-white', 'shadow-sm');
+            }
+
+            if (useCanvasFallback) {
+                fallbackView = viewType;
+                renderFallbackCanvas();
+                return;
+            }
+
+            controlsTargetPos.set(0, 5, 0);
+            switch (viewType) {
+                case 'iso':   // 立體斜角視角
+                    cameraTargetPos = new THREE.Vector3(18, 16, 20);
+                    break;
+                case 'top':   // 俯視圖（從正上方看 10×10 排列）
+                    cameraTargetPos = new THREE.Vector3(0, 25, 0.1);
+                    break;
+                case 'front': // 正視圖（從正前方看 10 層高度）
+                    cameraTargetPos = new THREE.Vector3(0, 5.5, 24);
+                    break;
+                case 'side':  // 側視圖（從右側看）
+                    cameraTargetPos = new THREE.Vector3(24, 5.5, 0);
+                    break;
+            }
+        }
+
+        // --- 更新數學儀表板與動態教學引導語 ---
+        function updateUI() {
+            const isLiter = currentMode === 'liter';
+            const unitNoun = isLiter ? '粒' : '個';
+
+            // 層排粒拆解徽章
+            const fullLayers = Math.floor(currentCount / 100);
+            const remAfterLayer = currentCount % 100;
+            const fullRows = Math.floor(remAfterLayer / 10);
+            const remCubes = remAfterLayer % 10;
+            document.getElementById('layer-badge').textContent = 
+                `共 ${fullLayers} 層 ${fullRows} 排 ${remCubes} ${unitNoun}`;
+
+            // 進度百分比與滑桿同步
+            const pct = Math.round((currentCount / MAX_CUBES) * 100);
+            document.getElementById('progress-text').textContent = `進度：${pct}%`;
+            document.getElementById('cube-slider').value = currentCount;
+
+            // 1. 數值與公式列更新（依模式切換顯示）
+            if (isLiter) {
+                document.getElementById('card1-label').textContent = '數粒 / 體積';
+                document.getElementById('val-card1-main').textContent = currentCount;
+                document.getElementById('val-card1-sub').textContent = `粒 = ${currentCount} cm³`;
+
+                document.getElementById('card2-label').textContent = '容量 (毫升)';
+                document.getElementById('val-card2-main').textContent = currentCount;
+                document.getElementById('val-card2-sub').textContent = 'mL';
+
+                const liters = currentCount / 1000;
+                const formattedL = liters === 0 ? '0' : (liters === 1 ? '1' : parseFloat(liters.toFixed(3)).toString());
+                document.getElementById('card3-label').textContent = '容量 (升)';
+                document.getElementById('val-card3-main').textContent = formattedL;
+                document.getElementById('val-card3-sub').textContent = 'L (升)';
+
+                document.getElementById('formula-bar').innerHTML = `
+                    <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200">1 cm³ = 1 mL</span>
+                    <span>•</span>
+                    <span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md border border-indigo-200">1000 cm³ = 1000 mL = 1 L</span>
+                `;
+            } else {
+                // 模式二：1 立方米箱 (1 m³ = 1000 L = 1,000,000 cm³)
+                document.getElementById('card1-label').textContent = '升盒 / 容量';
+                document.getElementById('val-card1-main').textContent = currentCount;
+                document.getElementById('val-card1-sub').textContent = `個 = ${currentCount} L`;
+
+                const cubicMeters = currentCount / 1000;
+                const formattedM3 = cubicMeters === 0 ? '0' : (cubicMeters === 1 ? '1' : parseFloat(cubicMeters.toFixed(3)).toString());
+                document.getElementById('card2-label').textContent = '體積 (立方米)';
+                document.getElementById('val-card2-main').textContent = formattedM3;
+                document.getElementById('val-card2-sub').textContent = 'm³';
+
+                const cm3Total = currentCount * 1000;
+                document.getElementById('card3-label').textContent = '體積 (立方厘米)';
+                document.getElementById('val-card3-main').textContent = cm3Total.toLocaleString('en-US');
+                document.getElementById('val-card3-sub').textContent = 'cm³';
+
+                document.getElementById('formula-bar').innerHTML = `
+                    <span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200">1 L = 1000 cm³</span>
+                    <span>•</span>
+                    <span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md border border-indigo-200">1000 L = 1 m³ = 1,000,000 cm³</span>
+                `;
+            }
+
+            // 2. 動態教學提示語
+            const box = document.getElementById('teaching-box');
+            const icon = document.getElementById('teaching-icon');
+            const title = document.getElementById('teaching-title');
+            const desc = document.getElementById('teaching-desc');
+
+            box.classList.remove('celebrate-pulse', 'bg-emerald-50', 'border-emerald-500', 'bg-amber-50', 'border-amber-400', 'bg-blue-50', 'border-blue-500');
+
+            if (isLiter) {
+                // 模式一提示語
+                if (currentCount === 0) {
+                    box.classList.add('bg-amber-50', 'border-amber-400');
+                    icon.textContent = '💡';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-amber-900';
+                    desc.className = 'text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed';
+                    title.textContent = '探索任務：認識 1 立方厘米與 1 升';
+                    desc.innerHTML = '這個正方體升盒內部邊長為 <b>10 cm</b>。試按下方按鈕放入 1 粒數粒（體積 <b>1 cm³</b>），看看需要多少粒才能填滿整個升盒！';
+                } else if (currentCount < 10) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🧱';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `正在排列第 1 排（已有 ${currentCount} 粒）`;
+                    desc.innerHTML = `每粒數粒體積是 <b>1 cm³</b>（= <b>1 mL</b>）。盒邊長 10 cm，還差 <b>${10 - currentCount} 粒</b> 就能排滿完整 1 排！`;
+                } else if (currentCount === 10) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '📏';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = '太好了！1 排有 10 粒 = 10 cm³';
+                    desc.innerHTML = '因為升盒長 <b>10 cm</b>，所以 1 排剛好放 <b>10 粒</b>（10 cm³ = 10 mL）。接下來試試看鋪滿整個底層需要多少排？';
+                } else if (currentCount < 100) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🧩';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `正在鋪滿第 1 層（已有 ${currentCount} 粒）`;
+                    desc.innerHTML = `第 1 層長 10 cm、闊 10 cm，需要 <b>10 排</b>才能鋪滿。目前已有 <b>${fullRows} 排 ${remCubes} 粒</b>，還差 <b>${100 - currentCount} 粒</b>！`;
+                } else if (currentCount === 100) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '📐';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = '鋪滿 1 層！10 × 10 = 100 粒 = 100 cm³';
+                    desc.innerHTML = '切換到「<b>俯視圖</b>」看看：1 層有 10 排，每排 10 粒，共 <b>100 cm³</b>（= <b>100 mL</b>）。升盒高 10 cm，總共可以疊多少層呢？';
+                } else if (currentCount < 1000) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🏗️';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `向上堆疊中：已鋪滿 ${fullLayers} 層（共 ${currentCount} cm³）`;
+                    desc.innerHTML = `每層有 100 粒（100 cm³）。升盒高 <b>10 cm</b>，可疊滿 <b>10 層</b>，還差 <b>${1000 - currentCount} 粒</b> 就能達到 1 升！`;
+                } else {
+                    box.classList.add('bg-emerald-50', 'border-emerald-500', 'celebrate-pulse');
+                    icon.textContent = '🎉';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-emerald-900';
+                    desc.className = 'text-xs sm:text-sm text-emerald-800 mt-1 leading-relaxed';
+                    title.textContent = '恭喜填滿！10 層共有 100 × 10 = 1000 粒！';
+                    desc.innerHTML = '<b>1000 粒 = 1000 cm³ = 1000 mL = 1 L（1 升）</b>！接著可切換頂部「<b>模式二：1 立方米箱</b>」，探索 1000 個 1 L 升盒能組成多大體積！';
+                }
+            } else {
+                // 模式二提示語 (1 m³ = 1000 L = 1,000,000 cm³)
+                if (currentCount === 0) {
+                    box.classList.add('bg-amber-50', 'border-amber-400');
+                    icon.textContent = '📦';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-amber-900';
+                    desc.className = 'text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed';
+                    title.textContent = '探索任務：認識 1 立方米與 1000 升';
+                    desc.innerHTML = '這個大箱內部邊長為 <b>1 m（100 cm）</b>，體積是 <b>1 m³</b>。每個彩色方塊代表一個 <b>1 L 升盒</b>（10 cm × 10 cm × 10 cm），試放進去看看！';
+                } else if (currentCount < 10) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🧱';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `正在排列第 1 排（已有 ${currentCount} 個 1 L 升盒）`;
+                    desc.innerHTML = `大箱長 <b>100 cm</b>，每個升盒邊長 <b>10 cm</b>，還差 <b>${10 - currentCount} 個</b> 就能排滿 1 排（共 10 L）！`;
+                } else if (currentCount === 10) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '📏';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = '1 排有 10 個 1 L 升盒 = 10 L（0.01 m³）';
+                    desc.innerHTML = '因為 100 cm ÷ 10 cm = <b>10 個</b>，所以 1 排剛好放 10 個升盒（10,000 cm³）。鋪滿整個底層需要多少排呢？';
+                } else if (currentCount < 100) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🧩';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `正在鋪滿第 1 層（已有 ${currentCount} 個 1 L 升盒）`;
+                    desc.innerHTML = `底層長 1 m、闊 1 m，需要 <b>10 排</b>才能鋪滿。目前已有 <b>${fullRows} 排 ${remCubes} 個</b>，還差 <b>${100 - currentCount} 個</b>！`;
+                } else if (currentCount === 100) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '📐';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = '鋪滿 1 層！10 × 10 = 100 個升盒 = 100 L';
+                    desc.innerHTML = '1 層共有 <b>100 L</b>（= <b>0.1 m³</b> = <b>100,000 cm³</b>）。大箱高 <b>1 m（100 cm）</b>，向上疊滿 10 層總共是多少升呢？';
+                } else if (currentCount < 1000) {
+                    box.classList.add('bg-blue-50', 'border-blue-500');
+                    icon.textContent = '🏗️';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-blue-900';
+                    desc.className = 'text-xs sm:text-sm text-blue-800 mt-1 leading-relaxed';
+                    title.textContent = `向上堆疊中：已鋪滿 ${fullLayers} 層（共 ${currentCount} L）`;
+                    desc.innerHTML = `每層有 100 個 1 L 升盒（100 L）。大箱高 1 m，可疊滿 <b>10 層</b>，還差 <b>${1000 - currentCount} 個</b> 升盒就填滿 1 m³！`;
+                } else {
+                    box.classList.add('bg-emerald-50', 'border-emerald-500', 'celebrate-pulse');
+                    icon.textContent = '🎉';
+                    title.className = 'text-xs sm:text-sm font-extrabold text-emerald-900';
+                    desc.className = 'text-xs sm:text-sm text-emerald-800 mt-1 leading-relaxed';
+                    title.textContent = '恭喜填滿！10 個/排 × 10 排/層 × 10 層 = 1000 個 1 L 升盒！';
+                    desc.innerHTML = '<b>1000 L = 1 m³ = 1,000,000 cm³</b>！試開啟下方「<b>顯示 1 立方米 (1000 L) 水容量對照</b>」，體會 1 立方米水箱能裝滿 1000 升水！';
+                }
+            }
+        }
+
+        // --- 點擊升盒內部直接放入 1 粒數粒 ---
+        function setupPointerInteraction(domElement) {
+            domElement.addEventListener('pointerdown', (e) => {
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+                // 拖曳時取消自動視角過渡
+                cameraTargetPos = null;
+            });
+
+            domElement.addEventListener('pointerup', (e) => {
+                const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                // 若移動距離小於 6px，視為點擊而非旋轉拖曳
+                if (dist < 6 && boxGroup) {
+                    const rect = domElement.getBoundingClientRect();
+                    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+                    raycaster.setFromCamera(mouse, camera);
+                    const intersects = raycaster.intersectObjects(boxGroup.children, true);
+                    if (intersects.length > 0) {
+                        addCubes(1);
+                    }
+                }
+            });
+        }
+
+        // --- 視窗大小改變自適應 ---
+        function onWindowResize() {
+            const container = document.getElementById('three-container');
+            if (!container || !renderer || !camera) return;
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+
+        // --- 主動畫迴圈 ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 1. 更新數粒掉落物理緩動動畫
+            if (fallingAnimations.length > 0) {
+                const dummy = new THREE.Object3D();
+                let needsUpdate = false;
+
+                for (let i = fallingAnimations.length - 1; i >= 0; i--) {
+                    const anim = fallingAnimations[i];
+                    anim.progress += anim.speed;
+
+                    if (anim.progress >= 1) {
+                        // 動畫完成，精準落位
+                        dummy.position.set(anim.x, anim.targetY, anim.z);
+                        dummy.scale.set(1, 1, 1);
+                        dummy.updateMatrix();
+                        instancedCubes.setMatrixAt(anim.index, dummy.matrix);
+                        instancedEdges.setMatrixAt(anim.index, dummy.matrix);
+                        fallingAnimations.splice(i, 1);
+                        needsUpdate = true;
+                    } else {
+                        // 帶有一點彈性回彈的掉落曲線 (easeOutBack / easeOutBounce 簡化版)
+                        const t = anim.progress;
+                        const ease = 1 - Math.pow(1 - t, 3);
+                        const currentY = anim.startY + (anim.targetY - anim.startY) * ease;
+                        const scale = Math.min(1, t * 2.5);
+
+                        dummy.position.set(anim.x, currentY, anim.z);
+                        dummy.scale.set(scale, scale, scale);
+                        dummy.updateMatrix();
+                        instancedCubes.setMatrixAt(anim.index, dummy.matrix);
+                        instancedEdges.setMatrixAt(anim.index, dummy.matrix);
+                        needsUpdate = true;
+                    }
+                }
+
+                if (needsUpdate) {
+                    instancedCubes.instanceMatrix.needsUpdate = true;
+                    instancedEdges.instanceMatrix.needsUpdate = true;
+                }
+            }
+
+            // 2. 更新快捷視角平滑移動
+            if (cameraTargetPos) {
+                camera.position.lerp(cameraTargetPos, 0.1);
+                controls.target.lerp(controlsTargetPos, 0.1);
+                if (camera.position.distanceTo(cameraTargetPos) < 0.05) {
+                    camera.position.copy(cameraTargetPos);
+                    cameraTargetPos = null;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // 確保頁面載入完成後啟動 3D 模擬器
+        window.onload = function() {
+            initThree();
+            updateUI();
+        };
+    </script>
+</body>
+</html>
